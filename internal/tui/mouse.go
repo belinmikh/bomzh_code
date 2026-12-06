@@ -2,13 +2,22 @@ package tui
 
 import tea "github.com/charmbracelet/bubbletea"
 
-// mouse handles wheel scrolling in chat and wheel/click selection in settings.
+// mouse handles wheel scrolling, confirmation buttons and session selection.
 func (m *Model) mouse(msg tea.MouseMsg) tea.Cmd {
 	if msg.Action != tea.MouseActionPress {
 		return nil
 	}
-	if m.mode == modeSettings || m.mode == modeEdit {
+	switch m.mode {
+	case modeSettings, modeEdit:
 		return m.settingsMouse(msg)
+	case modeSessions:
+		return m.sessionsMouse(msg)
+	}
+	if m.pending != nil {
+		if msg.Button == tea.MouseButtonLeft && msg.Y == m.confirmRow {
+			m.answerConfirm(msg.X < 9)
+		}
+		return nil
 	}
 	switch msg.Button {
 	case tea.MouseButtonWheelUp:
@@ -36,6 +45,28 @@ func (m *Model) settingsMouse(msg tea.MouseMsg) tea.Cmd {
 	case tea.MouseButtonLeft:
 		if idx, ok := m.fieldAt[msg.Y]; ok {
 			m.cursor = idx
+		}
+	}
+	return nil
+}
+
+func (m *Model) sessionsMouse(msg tea.MouseMsg) tea.Cmd {
+	last := len(m.chats) - 1
+	switch msg.Button {
+	case tea.MouseButtonWheelUp:
+		if m.sessionCursor > 0 {
+			m.sessionCursor--
+			m.sessionDelete = false
+		}
+	case tea.MouseButtonWheelDown:
+		if m.sessionCursor < last {
+			m.sessionCursor++
+			m.sessionDelete = false
+		}
+	case tea.MouseButtonLeft:
+		if idx, ok := m.sessionAt[msg.Y]; ok {
+			m.sessionCursor = idx
+			m.sessionDelete = false
 		}
 	}
 	return nil

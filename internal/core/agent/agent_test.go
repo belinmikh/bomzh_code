@@ -212,7 +212,7 @@ func TestConfirmRejects(t *testing.T) {
 	for _, m := range ag.Session.Messages {
 		joined += m.Content + "\n"
 	}
-	if !strings.Contains(joined, "error: rejected") {
+	if !strings.Contains(joined, "error: shell.run: rejected") {
 		t.Fatalf("session = %s", joined)
 	}
 	if strings.Contains(joined, "should-not-run\n") {

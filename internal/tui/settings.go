@@ -69,7 +69,7 @@ func (m *Model) openSettings() {
 
 func (m *Model) settingsKey(msg tea.KeyMsg) tea.Cmd {
 	if msg.Type == tea.KeyCtrlC {
-		m.quitting = true
+		m.quit()
 		return tea.Quit
 	}
 	if m.mode == modeEdit {
@@ -175,11 +175,14 @@ func (m *Model) commitEdit() bool {
 }
 
 // leaveSettings applies and saves the draft, then returns to chat. The agent
-// is rebuilt, so the session starts over; the chat log stays visible.
+// is rebuilt and a new chat starts; the old chat is saved first.
 func (m *Model) leaveSettings() {
 	if m.draft == m.app.Cfg {
 		m.mode = modeChat
 		m.say("настройки: без изменений")
+		return
+	}
+	if !m.commitChat() {
 		return
 	}
 	if err := m.app.Apply(m.draft); err != nil {
@@ -187,13 +190,14 @@ func (m *Model) leaveSettings() {
 		return
 	}
 	m.app.Agent.Confirm = m.confirm
-	m.done = false
-	m.pending = nil
 	m.mode = modeChat
+	m.chat = nil
+	m.scroll = 0
+	m.notice = ""
 	if err := m.app.Save(); err != nil {
 		m.say("настройки применены, но не сохранены: " + err.Error())
 	} else {
-		m.say("настройки применены, сессия сброшена")
+		m.say("настройки применены, начат новый чат")
 	}
 }
 
@@ -227,7 +231,7 @@ func (m *Model) settingsView() string {
 			val = maskSecret(f.value)
 		}
 		if m.mode == modeEdit && i == m.cursor {
-			val = clip(m.edit, 60) + promptStyle.Render("▌")
+			val = clip(m.edit, 60) + cursorBlock(m.cursorOn)
 		}
 		b.WriteString(marker + f.label + ": " + val + "\n")
 		row++

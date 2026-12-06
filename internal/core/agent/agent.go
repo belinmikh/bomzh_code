@@ -276,12 +276,25 @@ func (a *Agent) exec(ctx context.Context, name string, args map[string]string) (
 		return "", fmt.Errorf("unknown tool %s", name)
 	}
 	if a.Confirm != nil && destructive(name) && !a.Confirm(name, summarizeCall(name, args)) {
-		return "", errRejected
+		return "", fmt.Errorf("%s: %w", name, errRejected)
 	}
+	var (
+		res string
+		err error
+	)
 	if ct, ok := t.(tools.ContextTool); ok {
-		return ct.ExecuteContext(ctx, args)
+		res, err = ct.ExecuteContext(ctx, args)
+	} else {
+		res, err = t.Execute(args)
 	}
-	return t.Execute(args)
+	if err != nil {
+		// Avoid double prefixes: many tools already name themselves.
+		if strings.HasPrefix(err.Error(), name+": ") {
+			return res, err
+		}
+		return res, fmt.Errorf("%s: %w", name, err)
+	}
+	return res, nil
 }
 
 func (a *Agent) runTool(ctx context.Context, name string, args map[string]string) {

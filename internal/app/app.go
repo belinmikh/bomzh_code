@@ -5,40 +5,119 @@ package app
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"bomzh-kod/internal/config"
 	"bomzh-kod/internal/core/agent"
 	"bomzh-kod/internal/core/protocol"
 	"bomzh-kod/internal/core/providers"
 	"bomzh-kod/internal/core/tools"
+	"bomzh-kod/internal/history"
 )
 
-// App owns the current config and the agent built from it.
+// App owns the current config, the agent built from it, and the chat that is
+// being written to disk.
 type App struct {
-	Cfg     config.Config
-	CfgPath string
-	Agent   *agent.Agent
+	Cfg         config.Config
+	CfgPath     string
+	Agent       *agent.Agent
+	Chat        *history.Chat
+	SessionsDir string
 }
 
 // New builds an App and its first agent.
 func New(cfg config.Config, path string) (*App, error) {
 	a := &App{Cfg: cfg, CfgPath: path}
+	a.SessionsDir = filepath.Join(filepath.Dir(a.savePath()), "sessions")
+	a.Chat = history.New()
 	if err := a.Rebuild(); err != nil {
 		return nil, err
 	}
 	return a, nil
 }
 
-// Apply switches to cfg and rebuilds the agent (the session is reset). On
-// failure the previous config and agent are kept.
+// Apply switches to cfg, rebuilds the agent and starts a fresh chat. On
+// failure the previous config, agent and chat are kept.
 func (a *App) Apply(cfg config.Config) error {
-	prev := a.Cfg
+	prevCfg := a.Cfg
 	a.Cfg = cfg
 	if err := a.Rebuild(); err != nil {
-		a.Cfg = prev
+		a.Cfg = prevCfg
+		return err
+	}
+	a.Chat = history.New()
+	return nil
+}
+
+// NewChat starts an empty chat (the previous one should be committed first).
+func (a *App) NewChat() error {
+	prev := a.Chat
+	a.Chat = history.New()
+	if err := a.Rebuild(); err != nil {
+		a.Chat = prev
 		return err
 	}
 	return nil
+}
+
+// Commit stores the current agent context and chat log. Empty chats are not
+// written.
+func (a *App) Commit(log []string) error {
+	if a.Chat == nil || a.Agent == nil || a.Agent.Session == nil {
+		return nil
+	}
+	if len(a.Agent.Session.Messages) == 0 {
+		return nil
+	}
+	a.Chat.Log = append([]string(nil), log...)
+	a.Chat.Messages = append([]providers.Message(nil), a.Agent.Session.Messages...)
+	a.Chat.Summary = a.Agent.Session.Summary
+	if a.Chat.Title == "" {
+		a.Chat.Title = titleFromLog(log)
+	}
+	return a.Chat.Save(a.SessionsDir)
+}
+
+// Resume restores a saved chat into the agent.
+func (a *App) Resume(c *history.Chat) error {
+	if err := a.Rebuild(); err != nil {
+		return err
+	}
+	a.Chat = c
+	a.Agent.Session.Messages = append([]providers.Message(nil), c.Messages...)
+	a.Agent.Session.Summary = c.Summary
+	return nil
+}
+
+// Sessions lists saved chats, newest first.
+func (a *App) Sessions() ([]*history.Chat, error) {
+	return history.List(a.SessionsDir)
+}
+
+// DeleteChat removes a saved chat; the active chat cannot be deleted.
+func (a *App) DeleteChat(id string) error {
+	if a.Chat != nil && id == a.Chat.ID {
+		return fmt.Errorf("app: cannot delete the active chat")
+	}
+	return history.Delete(a.SessionsDir, id)
+}
+
+func titleFromLog(log []string) string {
+	for _, line := range log {
+		if !strings.HasPrefix(line, "> ") {
+			continue
+		}
+		t := strings.TrimSpace(strings.TrimPrefix(line, "> "))
+		if t == "" || strings.HasPrefix(t, "/") {
+			continue
+		}
+		r := []rune(t)
+		if len(r) > 60 {
+			return string(r[:60]) + "…"
+		}
+		return t
+	}
+	return "чат"
 }
 
 // Rebuild recreates the provider, tool registry and agent from Cfg.

@@ -12,6 +12,8 @@ import (
 
 const helpText = `Команды (выполняются из строки ввода):
 /config, /settings — настройки (также Ctrl+O или F2)
+/resume, /sessions — сохранённые чаты
+/new — новый чат (текущий сохраняется)
 /provider <openai|anthropic|mock> — без аргумента показывает текущий
 /model <имя>
 /url <base_url>
@@ -20,7 +22,6 @@ const helpText = `Команды (выполняются из строки вв�
 /set temperature <x>
 /set native_tools on|off
 /set system <текст>
-/new — новая сессия
 /save — сохранить конфиг
 /quit — выход
 Прокрутка чата: ↑/↓, PgUp/PgDn, колесо мыши.`
@@ -36,7 +37,7 @@ func (m *Model) command(line string) tea.Cmd {
 		m.say(helpText)
 		return nil
 	case "/quit", "/exit":
-		m.quitting = true
+		m.quit()
 		return tea.Quit
 	}
 	if m.busy {
@@ -47,6 +48,8 @@ func (m *Model) command(line string) tea.Cmd {
 	switch parts[0] {
 	case "/config", "/settings":
 		m.openSettings()
+	case "/resume", "/sessions":
+		m.openSessions()
 	case "/provider":
 		if len(parts) < 2 {
 			m.say("provider: " + string(m.app.Cfg.Provider))
@@ -82,14 +85,18 @@ func (m *Model) command(line string) tea.Cmd {
 	case "/set":
 		m.set(parts[1:])
 	case "/new":
-		if err := m.app.Rebuild(); err != nil {
+		if !m.commitChat() {
+			return nil
+		}
+		if err := m.app.NewChat(); err != nil {
 			m.say("ошибка: " + err.Error())
 			return nil
 		}
 		m.app.Agent.Confirm = m.confirm
-		m.done = false
-		m.pending = nil
-		m.say("— новая сессия —")
+		m.chat = nil
+		m.scroll = 0
+		m.notice = ""
+		m.say("— новый чат —")
 	case "/save":
 		if err := m.app.Save(); err != nil {
 			m.say("ошибка сохранения: " + err.Error())
@@ -142,18 +149,23 @@ func (m *Model) set(args []string) {
 	m.applyConfig(cfg, args[0]+" обновлён")
 }
 
-// applyConfig rebuilds the agent with cfg (session reset) and saves it.
+// applyConfig saves the current chat, rebuilds the agent with cfg and starts a
+// new chat.
 func (m *Model) applyConfig(cfg config.Config, msg string) {
+	if !m.commitChat() {
+		return
+	}
 	if err := m.app.Apply(cfg); err != nil {
 		m.say("ошибка: " + err.Error())
 		return
 	}
 	m.app.Agent.Confirm = m.confirm
-	m.done = false
-	m.pending = nil
+	m.chat = nil
+	m.scroll = 0
+	m.notice = ""
 	if err := m.app.Save(); err != nil {
 		m.say(msg + " (не сохранено: " + err.Error() + ")")
 		return
 	}
-	m.say(msg + " (сессия сброшена)")
+	m.say(msg + "; начат новый чат")
 }

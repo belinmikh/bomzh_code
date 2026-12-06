@@ -2,4 +2,5 @@
 *.exe
 config.json
 secrets.json
+sessions/
 /verify-and-push.bat
