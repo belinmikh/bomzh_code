@@ -99,3 +99,36 @@ func TestFSMissingArg(t *testing.T) {
 		t.Fatal("want error for missing path")
 	}
 }
+
+func TestResolveTilde(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	got, err := resolvePath("~/sub/a.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(home, "sub", "a.txt")
+	if got != want {
+		t.Fatalf("resolvePath = %q, want %q", got, want)
+	}
+	got, err = resolvePath("~")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != home {
+		t.Fatalf("resolvePath(~) = %q", got)
+	}
+}
+
+func TestFSWriteReportsAbsolutePath(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.txt")
+	msg, err := (&FSWrite{}).Execute(map[string]string{"p": p, "c": "x"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(msg, p) {
+		t.Fatalf("result = %q, want absolute path %q", msg, p)
+	}
+}

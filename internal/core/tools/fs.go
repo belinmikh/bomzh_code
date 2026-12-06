@@ -15,6 +15,23 @@ func need(args map[string]string, key, tool string) (string, error) {
 	return v, nil
 }
 
+// resolvePath expands a leading ~ to the home directory and returns an
+// absolute path, so tool results tell the model exactly where a file went.
+func resolvePath(p string) (string, error) {
+	if p == "~" || strings.HasPrefix(p, "~/") || strings.HasPrefix(p, `~\`) {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		rest := strings.TrimLeft(p[1:], `/\`)
+		if rest == "" {
+			return home, nil
+		}
+		p = filepath.Join(home, rest)
+	}
+	return filepath.Abs(p)
+}
+
 // FSRead reads a file as text, truncated to maxOutput bytes.
 type FSRead struct{}
 
@@ -29,7 +46,11 @@ func (*FSRead) Execute(args map[string]string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	b, err := os.ReadFile(p)
+	abs, err := resolvePath(p)
+	if err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(abs)
 	if err != nil {
 		return "", err
 	}
@@ -50,15 +71,19 @@ func (*FSWrite) Execute(args map[string]string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	if dir := filepath.Dir(p); dir != "." {
+	abs, err := resolvePath(p)
+	if err != nil {
+		return "", err
+	}
+	if dir := filepath.Dir(abs); dir != "." {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return "", err
 		}
 	}
-	if err := os.WriteFile(p, []byte(args["c"]), 0o644); err != nil {
+	if err := os.WriteFile(abs, []byte(args["c"]), 0o644); err != nil {
 		return "", err
 	}
-	return "ok", nil
+	return "ok: " + abs, nil
 }
 
 // FSList lists directory entries, one per line; directories end with "/".
@@ -75,7 +100,11 @@ func (*FSList) Execute(args map[string]string) (string, error) {
 	if p == "" {
 		p = "."
 	}
-	ents, err := os.ReadDir(p)
+	abs, err := resolvePath(p)
+	if err != nil {
+		return "", err
+	}
+	ents, err := os.ReadDir(abs)
 	if err != nil {
 		return "", err
 	}
@@ -108,17 +137,21 @@ func (*FSEdit) Execute(args map[string]string) (string, error) {
 	if old == "" {
 		return "", fmt.Errorf("fs.edit: missing %q", "o")
 	}
-	b, err := os.ReadFile(p)
+	abs, err := resolvePath(p)
+	if err != nil {
+		return "", err
+	}
+	b, err := os.ReadFile(abs)
 	if err != nil {
 		return "", err
 	}
 	src := string(b)
 	if !strings.Contains(src, old) {
-		return "", fmt.Errorf("fs.edit: text not found in %s", p)
+		return "", fmt.Errorf("fs.edit: text not found in %s", abs)
 	}
 	out := strings.Replace(src, old, args["n"], 1)
-	if err := os.WriteFile(p, []byte(out), 0o644); err != nil {
+	if err := os.WriteFile(abs, []byte(out), 0o644); err != nil {
 		return "", err
 	}
-	return "ok", nil
+	return "ok: " + abs, nil
 }
