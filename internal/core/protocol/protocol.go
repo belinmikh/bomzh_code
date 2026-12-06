@@ -33,21 +33,24 @@ Actions: say|run|read|write|done. Fetch a tool's schema with tool("<name>") befo
 
 // Parser incrementally extracts complete top-level JSON values from a byte
 // stream. Feed it each chunk as it arrives; it returns any full objects.
+// String/escape/nesting state carries across Feed calls, so a value may be
+// split over any number of chunks.
 type Parser struct {
-	buf   []byte
-	depth int
-	inStr bool
-	esc   bool
+	buf     []byte
+	pos     int  // next byte index to scan in buf
+	depth   int  // brace/bracket nesting depth
+	inStr   bool // inside a JSON string
+	esc     bool // previous char was a backslash inside a string
+	start   int  // buf index where the current top-level value began
+	started bool // whether a top-level value is currently open
 }
 
 // Feed appends chunk and returns every complete top-level JSON value found.
 func (p *Parser) Feed(chunk []byte) [][]byte {
 	p.buf = append(p.buf, chunk...)
 	var out [][]byte
-	start := -1
-
-	for i := 0; i < len(p.buf); i++ {
-		c := p.buf[i]
+	for ; p.pos < len(p.buf); p.pos++ {
+		c := p.buf[p.pos]
 		if p.inStr {
 			if p.esc {
 				p.esc = false
@@ -64,30 +67,32 @@ func (p *Parser) Feed(chunk []byte) [][]byte {
 		switch c {
 		case '"':
 			p.inStr = true
-			if p.depth == 0 {
-				start = i
-			}
 		case '{', '[':
 			if p.depth == 0 {
-				start = i
+				p.start = p.pos
+				p.started = true
 			}
 			p.depth++
 		case '}', ']':
 			if p.depth > 0 {
 				p.depth--
 			}
-			if p.depth == 0 && start >= 0 {
-				out = append(out, p.buf[start:i+1])
-				start = -1
+			if p.depth == 0 && p.started {
+				out = append(out, p.buf[p.start:p.pos+1])
+				p.started = false
 			}
 		}
 	}
 
-	// Keep only the unclosed tail; drop everything already emitted.
-	if p.depth > 0 && start >= 0 {
-		p.buf = p.buf[start:]
+	// Drop everything before the currently open value (or everything, if
+	// nothing is open), so the buffer never grows without bound.
+	if p.started {
+		p.buf = p.buf[p.start:]
+		p.pos -= p.start
+		p.start = 0
 	} else {
 		p.buf = nil
+		p.pos = 0
 	}
 	return out
 }

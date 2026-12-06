@@ -1,3 +1,4 @@
 /bin/
 *.exe
 config.json
+/verify-and-push.bat
