@@ -4,17 +4,20 @@ package protocol
 
 import (
 	"encoding/json"
+	"strings"
 )
 
 // Action is what the model asks the agent to do in a turn.
 type Action string
 
 const (
-	ActSay   Action = "say"   // text to the user, then wait for input
-	ActRun   Action = "run"   // execute a shell command (M1)
-	ActRead  Action = "read"  // read a file (M1)
-	ActWrite Action = "write" // write a file (M1)
-	ActDone  Action = "done"  // task finished
+	ActSay    Action = "say"    // text to the user, then wait for input
+	ActRun    Action = "run"    // execute a shell command
+	ActRead   Action = "read"   // read a file
+	ActWrite  Action = "write"  // write a file
+	ActSchema Action = "schema" // request a tool schema
+	ActTool   Action = "tool"   // call a named tool
+	ActDone   Action = "done"   // task finished
 )
 
 // Response is one compact turn from the model.
@@ -25,11 +28,19 @@ type Response struct {
 	T string          `json:"t"` // short user-facing message
 }
 
-// SystemPrompt is the minimal prompt. English costs fewer tokens and is more
-// reliable on small/local models than Russian.
-const SystemPrompt = `You are a coding agent. Reply with exactly one JSON object per turn, no markdown.
+// SystemPrompt builds the minimal prompt. English costs fewer tokens and is
+// more reliable on small/local models than Russian. Tool schemas are NOT
+// included: the model asks for one via {"a":"schema","x":{"n":"name"}}.
+func SystemPrompt(toolNames []string) string {
+	base := `You are a coding agent. Reply with exactly one JSON object per turn, no markdown.
 Format: {"a":"<action>","x":{...},"t":"<short text>"}
-Actions: say|run|read|write|done. Fetch a tool's schema with tool("<name>") before using it.`
+Actions: say|done|run|read|write|schema|tool.
+run: {"c":"cmd"} read: {"p":"path"} write: {"p":"path","c":"content"} schema: {"n":"name"} tool: {"n":"name","a":{...}}.`
+	if len(toolNames) == 0 {
+		return base
+	}
+	return base + "\nTools: " + strings.Join(toolNames, " ")
+}
 
 // Parser incrementally extracts complete top-level JSON values from a byte
 // stream. Feed it each chunk as it arrives; it returns any full objects.

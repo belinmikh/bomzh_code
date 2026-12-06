@@ -1,5 +1,5 @@
-// Command bomzh is the M0 entrypoint: a minimal line-based loop proving the
-// whole pipeline (config -> provider -> agent -> protocol -> response).
+// Command bomzh is the entrypoint. M1: a line-based loop with tools; the TUI
+// arrives in M2.
 package main
 
 import (
@@ -7,6 +7,7 @@ import (
 	"context"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"strings"
 
@@ -14,6 +15,7 @@ import (
 	"bomzh-kod/internal/core/agent"
 	"bomzh-kod/internal/core/protocol"
 	"bomzh-kod/internal/core/providers"
+	"bomzh-kod/internal/core/tools"
 	"bomzh-kod/internal/logo"
 )
 
@@ -33,17 +35,25 @@ func main() {
 		os.Exit(1)
 	}
 
+	reg := tools.New()
+	reg.Register(&tools.FSRead{})
+	reg.Register(&tools.FSWrite{})
+	reg.Register(&tools.FSList{})
+	reg.Register(&tools.FSEdit{})
+	reg.Register(&tools.ShellRun{})
+
 	sys := cfg.System
 	if sys == "" {
-		sys = protocol.SystemPrompt
+		sys = protocol.SystemPrompt(reg.Names())
 	}
 
 	ag := agent.New(p, sys)
+	ag.Tools = reg
 	ag.MaxTokens = cfg.MaxTokens
 	ag.Temperature = cfg.Temperature
 
 	fmt.Println(logo.Render())
-	fmt.Println("бомж-код (M0). Пустая строка — выход.")
+	fmt.Println("бомж-код (M1). Пустая строка — выход.")
 	fmt.Println("provider:", p.Name(), "model:", cfg.Model)
 
 	ctx := context.Background()
@@ -57,19 +67,16 @@ func main() {
 		if line == "" {
 			break
 		}
-		resp, err := ag.Run(ctx, line, os.Stdout)
+		resp, err := ag.Run(ctx, line, io.Discard)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "agent:", err)
 			continue
 		}
-		fmt.Println() // newline after the streamed JSON
-		switch resp.A {
-		case protocol.ActDone:
+		if resp.T != "" {
+			fmt.Println(resp.T)
+		}
+		if resp.A == protocol.ActDone {
 			return
-		case protocol.ActSay:
-			// keep looping for the next user line
-		default:
-			fmt.Printf("[инструмент %q не реализован до M1]\n", resp.A)
 		}
 	}
 }
