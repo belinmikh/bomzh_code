@@ -39,6 +39,10 @@ type confirmMsg struct {
 // blinkMsg toggles the text cursor.
 type blinkMsg struct{}
 
+// toolMsg is a factual tool report from the agent (command/exit code or file
+// operation) shown in the chat.
+type toolMsg string
+
 type mode int
 
 const (
@@ -59,6 +63,7 @@ var (
 type Model struct {
 	app      *app.App
 	ctx      context.Context
+	cancel   context.CancelFunc
 	send     func(tea.Msg)
 	width    int
 	height   int
@@ -73,6 +78,7 @@ type Model struct {
 	// chat scrolling: lines from the bottom
 	scroll   int
 	cursorOn bool
+	actions  int // tool calls in the current turn
 
 	// confirmation selector
 	confirmYes bool
@@ -99,13 +105,30 @@ func New(a *app.App) *Model {
 		fieldAt:   map[int]int{},
 		sessionAt: map[int]int{},
 	}
-	a.Agent.Confirm = m.confirm
+	m.bindAgent()
 	return m
+}
+
+// bindAgent installs UI callbacks into the current agent; call it after every
+// rebuild.
+func (m *Model) bindAgent() {
+	if m.app.Agent == nil {
+		return
+	}
+	m.app.Agent.Confirm = m.confirm
+	m.app.Agent.OnTool = func(s string) {
+		if m.send != nil {
+			m.send(toolMsg(s))
+		}
+	}
 }
 
 // Run starts the program; blocks until the user quits.
 func Run(a *app.App) error {
 	m := New(a)
+	ctx, cancel := context.WithCancel(context.Background())
+	m.ctx, m.cancel = ctx, cancel
+	defer cancel()
 	p := tea.NewProgram(m, tea.WithAltScreen(), tea.WithMouseCellMotion())
 	m.send = p.Send
 	if _, err := p.Run(); err != nil {
@@ -143,6 +166,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case confirmMsg:
 		m.pending = &msg
 		m.confirmYes = false
+	case toolMsg:
+		m.actions++
+		m.say(string(msg))
 	case streamMsg:
 		// Streaming is used only as a liveness signal; content is resp.T.
 	case runDoneMsg:
@@ -152,6 +178,14 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.say("ошибка: " + msg.err.Error())
 		} else if msg.resp.T != "" {
 			m.say(msg.resp.T)
+		}
+		if msg.resp.A == protocol.ActDone {
+			if m.actions == 0 {
+				m.say("[done] действий за этот ход: 0 — модель ничего не выполняла")
+			} else {
+				m.say(fmt.Sprintf("[done] действий за этот ход: %d", m.actions))
+			}
+			m.actions = 0
 		}
 		if err := m.app.Commit(m.chat); err != nil {
 			m.notice = "чат не сохранён: " + err.Error()
@@ -381,6 +415,7 @@ func (m *Model) key(msg tea.KeyMsg) tea.Cmd {
 		}
 		m.input = ""
 		m.notice = ""
+		m.actions = 0
 		m.say("> " + line)
 		m.busy = true
 		return m.run(line)
@@ -433,6 +468,9 @@ func (m *Model) quit() {
 		m.pending.answer <- false
 		m.pending = nil
 	}
+	if m.cancel != nil {
+		m.cancel() // stop an in-flight request
+	}
 	// Do not touch the session while the agent goroutine may still write it.
 	if !m.busy {
 		_ = m.app.Commit(m.chat)
@@ -464,7 +502,12 @@ func (m *Model) confirm(tool, summary string) bool {
 	}
 	reply := make(chan bool, 1)
 	m.send(confirmMsg{tool: tool, summary: summary, answer: reply})
-	return <-reply
+	select {
+	case ok := <-reply:
+		return ok
+	case <-m.ctx.Done():
+		return false
+	}
 }
 
 // printable drops control runes that some terminals deliver for key releases.

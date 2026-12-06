@@ -124,6 +124,8 @@ func TestRunDispatchesTools(t *testing.T) {
 	}}
 	ag := New(sp, protocol.SystemPrompt(reg.Names()))
 	ag.Tools = reg
+	var reports []string
+	ag.OnTool = func(s string) { reports = append(reports, s) }
 
 	resp, err := ag.Run(context.Background(), "go", io.Discard)
 	if err != nil {
@@ -143,6 +145,10 @@ func TestRunDispatchesTools(t *testing.T) {
 	}
 	if !sawRead || !sawList {
 		t.Fatalf("missing tool results: %+v", ag.Session.Messages)
+	}
+	joined := strings.Join(reports, "\n")
+	if !strings.Contains(joined, "[read]") || !strings.Contains(joined, "[list]") {
+		t.Fatalf("audit reports = %v", reports)
 	}
 }
 
@@ -239,6 +245,29 @@ func TestMaxSteps(t *testing.T) {
 	_, err := ag.Run(context.Background(), "", io.Discard)
 	if err == nil || !strings.Contains(err.Error(), "too many steps") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+func TestAuditLine(t *testing.T) {
+	got := auditLine("shell.run", map[string]string{"c": "go test"}, "exit 1\nfail", nil)
+	if !strings.Contains(got, "[run] go test") || !strings.Contains(got, "exit 1") {
+		t.Fatalf("run audit = %q", got)
+	}
+	got = auditLine("fs.write", map[string]string{"p": "x"}, "created /x (3 bytes)", nil)
+	if got != "[write] created /x (3 bytes)" {
+		t.Fatalf("write audit = %q", got)
+	}
+	got = auditLine("fs.read", map[string]string{"p": "big"}, "abcdef\n... truncated", nil)
+	if !strings.Contains(got, "truncated at 6 bytes") {
+		t.Fatalf("read audit = %q", got)
+	}
+	got = auditLine("fs.list", map[string]string{"p": "d"}, "a\nb\n", nil)
+	if !strings.Contains(got, "2 entries") {
+		t.Fatalf("list audit = %q", got)
+	}
+	got = auditLine("fs.delete", map[string]string{"p": "x"}, "", fmt.Errorf("fs.delete: rejected"))
+	if !strings.Contains(got, "[delete]") || !strings.Contains(got, "rejected") {
+		t.Fatalf("delete audit = %q", got)
 	}
 }
 

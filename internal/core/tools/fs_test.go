@@ -20,8 +20,12 @@ func TestFSWriteReadEdit(t *testing.T) {
 	if got != "hello world\nsecond" {
 		t.Fatalf("read = %q", got)
 	}
-	if _, err := (&FSEdit{}).Execute(map[string]string{"p": p, "o": "world", "n": "there"}); err != nil {
+	msg, err := (&FSEdit{}).Execute(map[string]string{"p": p, "o": "world", "n": "there"})
+	if err != nil {
 		t.Fatalf("edit: %v", err)
+	}
+	if !strings.Contains(msg, "modified") {
+		t.Fatalf("edit result = %q", msg)
 	}
 	got, err = (&FSRead{}).Execute(map[string]string{"p": p})
 	if err != nil {
@@ -128,7 +132,32 @@ func TestFSWriteReportsAbsolutePath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(msg, p) {
-		t.Fatalf("result = %q, want absolute path %q", msg, p)
+	if !strings.Contains(msg, p) || !strings.Contains(msg, "created") {
+		t.Fatalf("result = %q, want created + absolute path %q", msg, p)
+	}
+	msg, err = (&FSWrite{}).Execute(map[string]string{"p": p, "c": "xy"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(msg, "overwrote") {
+		t.Fatalf("second write = %q", msg)
+	}
+}
+
+func TestFSDelete(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "a.txt")
+	if _, err := (&FSWrite{}).Execute(map[string]string{"p": p, "c": "x"}); err != nil {
+		t.Fatal(err)
+	}
+	msg, err := (&FSDelete{}).Execute(map[string]string{"p": p})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(msg, "deleted") || !strings.Contains(msg, p) {
+		t.Fatalf("delete result = %q", msg)
+	}
+	if _, err := os.Stat(p); !os.IsNotExist(err) {
+		t.Fatalf("file still exists: %v", err)
 	}
 }

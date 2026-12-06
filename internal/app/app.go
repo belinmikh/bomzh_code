@@ -131,6 +131,7 @@ func (a *App) Rebuild() error {
 	reg.Register(&tools.FSWrite{})
 	reg.Register(&tools.FSList{})
 	reg.Register(&tools.FSEdit{})
+	reg.Register(&tools.FSDelete{})
 	reg.Register(&tools.ShellRun{})
 
 	sys := a.Cfg.System
@@ -147,8 +148,9 @@ func (a *App) Rebuild() error {
 	ag.Temperature = a.Cfg.Temperature
 	ag.NativeTools = a.Cfg.NativeTools
 	if a.Agent != nil {
-		// Keep the UI confirmation hook across rebuilds.
+		// Keep the UI hooks across rebuilds.
 		ag.Confirm = a.Agent.Confirm
+		ag.OnTool = a.Agent.OnTool
 	}
 	a.Agent = ag
 	return nil

@@ -44,8 +44,13 @@ type Agent struct {
 	NativeTools bool
 
 	// Confirm asks the UI before destructive actions (shell.run, fs.write,
-	// fs.edit). nil means execute immediately (non-interactive mode).
+	// fs.edit, fs.delete). nil means execute immediately (non-interactive).
 	Confirm func(tool, summary string) bool
+
+	// OnTool, when set, receives a factual report after every tool call:
+	// command and exit code, or file created/modified/deleted with its path.
+	// The UI shows it so the user sees what actually happened.
+	OnTool func(string)
 }
 
 func New(p providers.Provider, system string) *Agent {
@@ -80,7 +85,9 @@ func (a *Agent) Run(ctx context.Context, userText string, out io.Writer) (protoc
 				return protocol.Response{A: protocol.ActSay, T: text}, nil
 			}
 			for _, c := range calls {
-				res, err := a.exec(ctx, c.Name, decodeArgs(c.Args))
+				args := decodeArgs(c.Args)
+				res, err := a.exec(ctx, c.Name, args)
+				a.report(c.Name, args, res, err)
 				a.addToolMessage(c.ID, res, err)
 			}
 			continue
@@ -299,7 +306,68 @@ func (a *Agent) exec(ctx context.Context, name string, args map[string]string) (
 
 func (a *Agent) runTool(ctx context.Context, name string, args map[string]string) {
 	res, err := a.exec(ctx, name, args)
+	a.report(name, args, res, err)
 	a.toolResult(res, err)
+}
+
+// report forwards a factual, client-generated summary to the UI.
+func (a *Agent) report(name string, args map[string]string, res string, err error) {
+	if a.OnTool == nil {
+		return
+	}
+	a.OnTool(auditLine(name, args, res, err))
+}
+
+// auditLine describes what really happened, independent of the model's words.
+func auditLine(name string, args map[string]string, res string, err error) string {
+	switch name {
+	case "shell.run":
+		head := "[run] " + args["c"]
+		if err != nil {
+			return head + "\n" + err.Error()
+		}
+		return head + "\n" + res
+	case "fs.read":
+		if err != nil {
+			return "[read] " + args["p"] + "\n" + err.Error()
+		}
+		if body, ok := strings.CutSuffix(res, "\n... truncated"); ok {
+			return fmt.Sprintf("[read] %s (truncated at %d bytes)", args["p"], len(body))
+		}
+		return fmt.Sprintf("[read] %s (%d bytes)", args["p"], len(res))
+	case "fs.list":
+		p := args["p"]
+		if p == "" {
+			p = "."
+		}
+		if err != nil {
+			return "[list] " + p + "\n" + err.Error()
+		}
+		body, truncated := strings.CutSuffix(res, "\n... truncated")
+		n := 0
+		if strings.TrimSpace(body) != "" {
+			n = strings.Count(strings.TrimRight(body, "\n"), "\n") + 1
+		}
+		more := ""
+		if truncated {
+			more = "+"
+		}
+		return fmt.Sprintf("[list] %s (%d%s entries)", p, n, more)
+	case "fs.write":
+		return "[write] " + resultOrErr(res, err)
+	case "fs.edit":
+		return "[edit] " + resultOrErr(res, err)
+	case "fs.delete":
+		return "[delete] " + resultOrErr(res, err)
+	}
+	return "[" + name + "] " + resultOrErr(res, err)
+}
+
+func resultOrErr(res string, err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	return res
 }
 
 // toolSpecs converts the compact registry schemas to native tool specs.
@@ -357,7 +425,7 @@ func (a *Agent) addToolMessage(id, res string, err error) {
 
 func destructive(name string) bool {
 	switch name {
-	case "shell.run", "fs.write", "fs.edit":
+	case "shell.run", "fs.write", "fs.edit", "fs.delete":
 		return true
 	}
 	return false

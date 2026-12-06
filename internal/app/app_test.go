@@ -15,7 +15,7 @@ func TestNewMock(t *testing.T) {
 	if a.Agent == nil || a.Agent.Provider.Name() != "mock" {
 		t.Fatal("agent not built")
 	}
-	if len(a.Agent.Tools.Names()) != 5 {
+	if len(a.Agent.Tools.Names()) != 6 {
 		t.Fatalf("tools = %v", a.Agent.Tools.Names())
 	}
 }

@@ -61,6 +61,7 @@ func effectivePath(path string) string {
 // runLines is the non-interactive fallback: one request per line, no confirm.
 // No logo here: ANSI art must not leak into pipes and log files.
 func runLines(a *app.App) {
+	a.Agent.OnTool = func(s string) { fmt.Println(s) }
 	fmt.Println("бомж-код v" + version.Version + ". Пустая строка — выход.")
 	ctx := context.Background()
 	sc := bufio.NewScanner(os.Stdin)

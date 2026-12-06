@@ -92,7 +92,7 @@ func (m *Model) command(line string) tea.Cmd {
 			m.say("ошибка: " + err.Error())
 			return nil
 		}
-		m.app.Agent.Confirm = m.confirm
+		m.bindAgent()
 		m.chat = nil
 		m.scroll = 0
 		m.notice = ""
@@ -159,7 +159,7 @@ func (m *Model) applyConfig(cfg config.Config, msg string) {
 		m.say("ошибка: " + err.Error())
 		return
 	}
-	m.app.Agent.Confirm = m.confirm
+	m.bindAgent()
 	m.chat = nil
 	m.scroll = 0
 	m.notice = ""

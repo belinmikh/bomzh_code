@@ -90,7 +90,7 @@ func (m *Model) resumeChat(c *history.Chat) {
 		m.notice = "ошибка: " + err.Error()
 		return
 	}
-	m.app.Agent.Confirm = m.confirm
+	m.bindAgent()
 	m.chat = append([]string(nil), c.Log...)
 	m.scroll = 0
 	m.mode = modeChat

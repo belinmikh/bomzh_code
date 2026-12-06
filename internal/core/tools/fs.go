@@ -80,10 +80,21 @@ func (*FSWrite) Execute(args map[string]string) (string, error) {
 			return "", err
 		}
 	}
-	if err := os.WriteFile(abs, []byte(args["c"]), 0o644); err != nil {
+	content := args["c"]
+	existed := false
+	if _, statErr := os.Stat(abs); statErr == nil {
+		existed = true
+	} else if !os.IsNotExist(statErr) {
+		return "", statErr
+	}
+	if err := os.WriteFile(abs, []byte(content), 0o644); err != nil {
 		return "", err
 	}
-	return "ok: " + abs, nil
+	verb := "created"
+	if existed {
+		verb = "overwrote"
+	}
+	return fmt.Sprintf("%s %s (%d bytes)", verb, abs, len(content)), nil
 }
 
 // FSList lists directory entries, one per line; directories end with "/".
@@ -150,8 +161,42 @@ func (*FSEdit) Execute(args map[string]string) (string, error) {
 		return "", fmt.Errorf("fs.edit: text not found in %s", abs)
 	}
 	out := strings.Replace(src, old, args["n"], 1)
+	if out == src {
+		return "unchanged " + abs, nil
+	}
 	if err := os.WriteFile(abs, []byte(out), 0o644); err != nil {
 		return "", err
 	}
-	return "ok: " + abs, nil
+	return "modified " + abs, nil
+}
+
+// FSDelete removes a file.
+type FSDelete struct{}
+
+func (*FSDelete) Name() string { return "fs.delete" }
+
+func (*FSDelete) Schema() string {
+	return `{"name":"fs.delete","desc":"delete a file","params":{"p":"file path"}}`
+}
+
+func (*FSDelete) Execute(args map[string]string) (string, error) {
+	p, err := need(args, "p", "fs.delete")
+	if err != nil {
+		return "", err
+	}
+	abs, err := resolvePath(p)
+	if err != nil {
+		return "", err
+	}
+	fi, err := os.Stat(abs)
+	if err != nil {
+		return "", err
+	}
+	if fi.IsDir() {
+		return "", fmt.Errorf("fs.delete: is a directory: %s", abs)
+	}
+	if err := os.Remove(abs); err != nil {
+		return "", err
+	}
+	return "deleted " + abs, nil
 }

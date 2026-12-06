@@ -189,7 +189,7 @@ func (m *Model) leaveSettings() {
 		m.notice = "ошибка: " + err.Error()
 		return
 	}
-	m.app.Agent.Confirm = m.confirm
+	m.bindAgent()
 	m.mode = modeChat
 	m.chat = nil
 	m.scroll = 0
