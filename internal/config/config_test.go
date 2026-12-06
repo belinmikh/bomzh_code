@@ -54,6 +54,27 @@ func TestSaveLoad(t *testing.T) {
 	}
 }
 
+func TestLoadCleansControlChars(t *testing.T) {
+	dir := t.TempDir()
+	p := filepath.Join(dir, "config.json")
+	raw := `{"provider":"openai","model":"deep\u0000seek-chat","base_url":"\u0000https://api.deepseek.com/v1\n"}`
+	if err := os.WriteFile(p, []byte(raw), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BOMZH_API_KEY", "")
+	t.Setenv("BOMZH_MODEL", "")
+	got, err := Load(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Model != "deepseek-chat" {
+		t.Fatalf("model = %q", got.Model)
+	}
+	if got.BaseURL != "https://api.deepseek.com/v1" {
+		t.Fatalf("base_url = %q", got.BaseURL)
+	}
+}
+
 func TestLoadExplicitMissing(t *testing.T) {
 	if _, err := Load(filepath.Join(t.TempDir(), "nope.json")); err == nil {
 		t.Fatal("want error for explicit missing path")

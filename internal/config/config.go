@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Provider is a supported model backend.
@@ -99,7 +100,39 @@ func Load(path string) (Config, error) {
 	if v := os.Getenv("BOMZH_MODEL"); v != "" {
 		cfg.Model = v
 	}
+	// Heal control characters (e.g. a stray NUL from a terminal paste).
+	cfg.Provider = Provider(cleanLine(string(cfg.Provider)))
+	cfg.Model = cleanLine(cfg.Model)
+	cfg.BaseURL = cleanLine(cfg.BaseURL)
+	cfg.APIKey = cleanLine(cfg.APIKey)
+	cfg.System = clean(cfg.System)
 	return cfg, nil
+}
+
+// cleanLine strips control characters anywhere in a single-line value and
+// trims surrounding space.
+func cleanLine(s string) string {
+	return strings.TrimSpace(strings.Map(func(r rune) rune {
+		if r < 32 || r == 127 {
+			return -1
+		}
+		return r
+	}, s))
+}
+
+// clean keeps inner newlines and tabs (the system prompt may contain them)
+// but drops other control characters and trims surrounding space.
+func clean(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' {
+			return r
+		}
+		if r < 32 || r == 127 {
+			return -1
+		}
+		return r
+	}, s)
+	return strings.TrimSpace(s)
 }
 
 // Save writes config.json (without the API key) and secrets.json, both with

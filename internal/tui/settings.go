@@ -88,7 +88,7 @@ func (m *Model) settingsKey(msg tea.KeyMsg) tea.Cmd {
 				m.edit = string(r[:len(r)-1])
 			}
 		case tea.KeyRunes:
-			m.edit += string(msg.Runes)
+			m.edit += printable(msg.Runes)
 		case tea.KeySpace:
 			m.edit += " "
 		}
@@ -147,7 +147,7 @@ func (m *Model) commitEdit() bool {
 	if m.cursor < 0 || m.cursor >= len(fs) {
 		return false
 	}
-	v := strings.TrimSpace(m.edit)
+	v := strings.TrimSpace(stripControl(m.edit))
 	switch fs[m.cursor].key {
 	case "base_url":
 		m.draft.BaseURL = v
@@ -175,11 +175,11 @@ func (m *Model) commitEdit() bool {
 }
 
 // leaveSettings applies and saves the draft, then returns to chat. The agent
-// is rebuilt, so the session starts over.
+// is rebuilt, so the session starts over; the chat log stays visible.
 func (m *Model) leaveSettings() {
 	if m.draft == m.app.Cfg {
 		m.mode = modeChat
-		m.notice = "без изменений"
+		m.say("настройки: без изменений")
 		return
 	}
 	if err := m.app.Apply(m.draft); err != nil {
@@ -189,43 +189,48 @@ func (m *Model) leaveSettings() {
 	m.app.Agent.Confirm = m.confirm
 	m.done = false
 	m.pending = nil
-	m.chat = nil
-	if err := m.app.Save(); err != nil {
-		m.notice = "применено, но не сохранено: " + err.Error()
-	} else {
-		m.notice = "настройки применены, сессия сброшена"
-	}
 	m.mode = modeChat
+	if err := m.app.Save(); err != nil {
+		m.say("настройки применены, но не сохранены: " + err.Error())
+	} else {
+		m.say("настройки применены, сессия сброшена")
+	}
 }
 
 func (m *Model) settingsView() string {
+	m.fieldAt = make(map[int]int)
 	var b strings.Builder
 	b.WriteString(boldStyle.Render("Настройки"))
-	b.WriteString(dimStyle.Render("  ↑/↓ — выбор, Enter — изменить, Esc — применить и назад"))
-	b.WriteString("\n\n")
+	b.WriteString(dimStyle.Render("  ↑/↓, мышь — выбор; Enter — изменить; Esc — применить"))
+	b.WriteString("\n\n") // rows 0 and 1
+
+	row := 2
+	b.WriteString(dimStyle.Render("Подключение"))
+	b.WriteString("\n")
+	row++
 
 	for i, f := range m.settingsFields() {
-		if i == 0 {
-			b.WriteString(dimStyle.Render("Подключение"))
-			b.WriteString("\n")
-		}
 		if f.key == "max_tokens" {
 			b.WriteString("\n")
+			row++
 			b.WriteString(dimStyle.Render("Параметры"))
 			b.WriteString("\n")
+			row++
 		}
+		m.fieldAt[row] = i
 		marker := "  "
 		if i == m.cursor {
 			marker = promptStyle.Render("> ")
 		}
-		val := f.value
+		val := clip(f.value, 60)
 		if f.kind == kindSecret && !(m.mode == modeEdit && i == m.cursor) {
 			val = maskSecret(f.value)
 		}
 		if m.mode == modeEdit && i == m.cursor {
-			val = m.edit + promptStyle.Render("▌")
+			val = clip(m.edit, 60) + promptStyle.Render("▌")
 		}
 		b.WriteString(marker + f.label + ": " + val + "\n")
+		row++
 	}
 
 	if m.mode == modeEdit {
