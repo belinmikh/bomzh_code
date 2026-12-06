@@ -41,6 +41,70 @@ func jsonString(s string) string {
 	return string(b)
 }
 
+// nativeScripted returns a canned sequence of provider events per call, for
+// exercising the native tool-calling branch.
+type nativeScripted struct {
+	steps [][]providers.Event
+	i     int
+}
+
+func (s *nativeScripted) Name() string { return "native-scripted" }
+
+func (s *nativeScripted) Complete(ctx context.Context, req providers.Request) (<-chan providers.Event, error) {
+	if s.i >= len(s.steps) {
+		return nil, fmt.Errorf("script exhausted")
+	}
+	evs := s.steps[s.i]
+	s.i++
+	ch := make(chan providers.Event, len(evs))
+	for _, ev := range evs {
+		ch <- ev
+	}
+	close(ch)
+	return ch, nil
+}
+
+func TestNativeToolLoop(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "a.txt")
+	if err := os.WriteFile(file, []byte("alpha"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	reg := tools.New()
+	reg.Register(&tools.FSRead{})
+
+	sp := &nativeScripted{steps: [][]providers.Event{
+		{
+			{ToolCall: &providers.ToolCall{ID: "c1", Name: "fs.read", Args: fmt.Sprintf(`{"p":%s}`, jsonString(file))}},
+			{Done: true},
+		},
+		{
+			{Delta: "read it"},
+			{Done: true},
+		},
+	}}
+	ag := New(sp, "sys")
+	ag.Tools = reg
+	ag.NativeTools = true
+
+	resp, err := ag.Run(context.Background(), "read", io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.A != protocol.ActSay || resp.T != "read it" {
+		t.Fatalf("resp = %+v", resp)
+	}
+	var toolMsg bool
+	for _, m := range ag.Session.Messages {
+		if m.Role == "tool" && m.ToolCallID == "c1" && strings.Contains(m.Content, "alpha") {
+			toolMsg = true
+		}
+	}
+	if !toolMsg {
+		t.Fatalf("no native tool result in session: %+v", ag.Session.Messages)
+	}
+}
+
 func TestRunDispatchesTools(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "a.txt")
@@ -156,11 +220,25 @@ func TestConfirmRejects(t *testing.T) {
 	}
 }
 
+// repeat always asks for the same missing tool, driving the step guard.
+type repeat struct{}
+
+func (repeat) Name() string { return "repeat" }
+
+func (repeat) Complete(ctx context.Context, req providers.Request) (<-chan providers.Event, error) {
+	ch := make(chan providers.Event, 2)
+	ch <- providers.Event{Delta: `{"a":"tool","x":{"n":"nope","a":{}},"t":""}`}
+	ch <- providers.Event{Done: true}
+	close(ch)
+	return ch, nil
+}
+
 func TestMaxSteps(t *testing.T) {
-	ag := New(&scripted{}, "sys")
-	ag.Session.Messages = make([]providers.Message, maxSteps+1)
-	if _, err := ag.Run(context.Background(), "", io.Discard); err == nil {
-		t.Fatal("want too-many-steps error")
+	ag := New(repeat{}, "sys")
+	ag.Tools = tools.New()
+	_, err := ag.Run(context.Background(), "", io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "too many steps") {
+		t.Fatalf("err = %v", err)
 	}
 }
 

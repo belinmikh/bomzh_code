@@ -42,6 +42,10 @@ run: {"c":"cmd"} read: {"p":"path"} write: {"p":"path","c":"content"} schema: {"
 	return base + "\nTools: " + strings.Join(toolNames, " ")
 }
 
+// NativeSystemPrompt is used with provider-side tool calling: the API already
+// describes the tools, so only behaviour is stated.
+const NativeSystemPrompt = `You are a coding agent. Use the provided tools to inspect and change files. Keep replies short.`
+
 // Parser incrementally extracts complete top-level JSON values from a byte
 // stream. Feed it each chunk as it arrives; it returns any full objects.
 // String/escape/nesting state carries across Feed calls, so a value may be

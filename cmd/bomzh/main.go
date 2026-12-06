@@ -1,5 +1,5 @@
-// Command bomzh is the entrypoint. M1: a line-based loop with tools; the TUI
-// arrives in M2.
+// Command bomzh is the entrypoint: TUI when stdout is a terminal, otherwise a
+// line-based loop for pipes and scripts.
 package main
 
 import (
@@ -17,6 +17,7 @@ import (
 	"bomzh-kod/internal/core/providers"
 	"bomzh-kod/internal/core/tools"
 	"bomzh-kod/internal/logo"
+	"bomzh-kod/internal/tui"
 )
 
 func main() {
@@ -44,18 +45,33 @@ func main() {
 
 	sys := cfg.System
 	if sys == "" {
-		sys = protocol.SystemPrompt(reg.Names())
+		if cfg.NativeTools {
+			sys = protocol.NativeSystemPrompt
+		} else {
+			sys = protocol.SystemPrompt(reg.Names())
+		}
 	}
 
 	ag := agent.New(p, sys)
 	ag.Tools = reg
 	ag.MaxTokens = cfg.MaxTokens
 	ag.Temperature = cfg.Temperature
+	ag.NativeTools = cfg.NativeTools
 
+	if isTTY(os.Stdin) && isTTY(os.Stdout) {
+		if err := tui.Run(ag); err != nil {
+			fmt.Fprintln(os.Stderr, "tui:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	runLines(ag)
+}
+
+// runLines is the non-interactive fallback: one request per line, no confirm.
+func runLines(ag *agent.Agent) {
 	fmt.Println(logo.Render())
-	fmt.Println("бомж-код (M1). Пустая строка — выход.")
-	fmt.Println("provider:", p.Name(), "model:", cfg.Model)
-
+	fmt.Println("бомж-код. Пустая строка — выход.")
 	ctx := context.Background()
 	sc := bufio.NewScanner(os.Stdin)
 	for {
@@ -79,6 +95,14 @@ func main() {
 			return
 		}
 	}
+}
+
+func isTTY(f *os.File) bool {
+	fi, err := f.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&os.ModeCharDevice != 0
 }
 
 func providerFor(cfg config.Config) (providers.Provider, error) {

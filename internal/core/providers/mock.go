@@ -2,7 +2,7 @@ package providers
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 )
 
 // MockProvider needs no network and echoes the last user message as a "say"
@@ -21,7 +21,11 @@ func (m *MockProvider) Complete(ctx context.Context, req Request) (<-chan Event,
 			last = msg.Content
 		}
 	}
-	script := fmt.Sprintf(`{"a":"say","t":"echo: %s"}`, last)
+	b, err := json.Marshal(map[string]string{"a": "say", "t": "echo: " + last})
+	if err != nil {
+		return nil, err
+	}
+	script := string(b)
 	ch := make(chan Event)
 	go func() {
 		defer close(ch)

@@ -23,7 +23,8 @@ type Config struct {
 	APIKey      string   `json:"api_key"`
 	MaxTokens   int      `json:"max_tokens"`
 	Temperature float64  `json:"temperature"`
-	System      string   `json:"system"` // override system prompt; empty = default
+	System      string   `json:"system"`       // override system prompt; empty = default
+	NativeTools bool     `json:"native_tools"` // use provider-side tool calling
 }
 
 // Default returns a working offline config.
